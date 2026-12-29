@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebWatch</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>WebWatch</h1><nav><a href="/" aria-current="page">Dashboard</a><a href="how.html">How it works</a></nav></header>
+<main>
+<form id="add">
+  <input name="url" type="url" required placeholder="https://example.com" aria-label="URL">
+  <input name="name" maxlength="100" placeholder="Name (optional)" aria-label="Name">
+  <select name="interval" aria-label="Interval">
+    <option value="60">every 1 min</option><option value="300">every 5 min</option><option value="3600">every hour</option>
+  </select>
+  <button>Add monitor</button>
+</form>
+<p id="msg" role="alert"></p>
+<div id="list" class="grid"></div>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
