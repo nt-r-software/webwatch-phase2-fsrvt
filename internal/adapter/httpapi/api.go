@@ -1,5 +1,5 @@
-// Package api serves the REST API and the embedded dashboard.
-package api
+// Package httpapi is the inbound adapter: REST API and embedded dashboard.
+package httpapi
 
 import (
 	"context"
@@ -14,26 +14,20 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/nt-r-software/webwatch/internal/monitor"
-	"github.com/nt-r-software/webwatch/internal/netguard"
-	"github.com/nt-r-software/webwatch/internal/store"
+	"github.com/nt-r-software/webwatch-phase2-fsrvt/internal/app"
+	"github.com/nt-r-software/webwatch-phase2-fsrvt/internal/domain"
 )
 
 //go:embed web
 var web embed.FS
 
-type server struct {
-	store *store.Store
-	svc   *monitor.Service
-	guard netguard.Guard
-}
+type server struct{ svc *app.Service }
 
 // New builds the handler. hosts lists the accepted Host header names, which
 // blocks DNS-rebinding attacks against this unauthenticated local service.
-func New(st *store.Store, svc *monitor.Service, guard netguard.Guard, hosts []string) http.Handler {
-	s := &server{st, svc, guard}
+func New(svc *app.Service, hosts []string) http.Handler {
+	s := &server{svc}
 	mux := http.NewServeMux()
 	static, err := fs.Sub(web, "web")
 	if err != nil {
@@ -78,11 +72,16 @@ func fail(w http.ResponseWriter, code int, msg string) {
 	reply(w, code, map[string]string{"error": msg})
 }
 
-func storeError(w http.ResponseWriter, err error) {
+func failErr(w http.ResponseWriter, err error) {
+	var invalid domain.InvalidError
 	switch {
-	case errors.Is(err, store.ErrNotFound):
+	case errors.As(err, &invalid):
+		fail(w, 400, invalid.Msg)
+	case errors.Is(err, context.Canceled): // monitor deleted or server stopping
+		fail(w, 409, "check cancelled")
+	case errors.Is(err, domain.ErrNotFound):
 		fail(w, 404, err.Error())
-	case errors.Is(err, store.ErrLimit), errors.Is(err, monitor.ErrBusy):
+	case errors.Is(err, domain.ErrLimit), errors.Is(err, domain.ErrBusy), errors.Is(err, domain.ErrDemo):
 		fail(w, 409, err.Error())
 	default:
 		log.Printf("api: %v", err)
@@ -90,10 +89,10 @@ func storeError(w http.ResponseWriter, err error) {
 	}
 }
 
-func (s *server) list(w http.ResponseWriter, _ *http.Request) {
-	ms, err := s.store.List()
+func (s *server) list(w http.ResponseWriter, r *http.Request) {
+	ms, err := s.svc.List(r.Context())
 	if err != nil {
-		storeError(w, err)
+		failErr(w, err)
 		return
 	}
 	reply(w, 200, ms)
@@ -115,97 +114,56 @@ func (s *server) add(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid JSON body")
 		return
 	}
-	if in.Interval == 0 {
-		in.Interval = 60
-	}
-	if in.Interval < 30 || in.Interval > 86400 {
-		fail(w, 400, "interval_seconds must be between 30 and 86400")
-		return
-	}
-	u, err := netguard.ParseURL(in.URL)
+	m, err := s.svc.Add(r.Context(), in.Name, in.URL, in.Interval)
 	if err != nil {
-		fail(w, 400, err.Error())
-		return
-	}
-	// Early feedback only; the dialer validates again on every check, so a DNS
-	// failure here is not a reason to refuse the monitor.
-	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
-	defer cancel()
-	if _, err := s.guard.Resolve(ctx, u.Hostname()); errors.Is(err, netguard.ErrBlocked) {
-		fail(w, 400, err.Error())
-		return
-	}
-	name := strings.TrimSpace(in.Name)
-	if name == "" {
-		name = u.Hostname()
-	}
-	if len(name) > 100 {
-		fail(w, 400, "name is too long (100 bytes max)")
-		return
-	}
-	m, err := s.store.Add(store.Monitor{Name: name, URL: u.String(), Interval: in.Interval})
-	if err != nil {
-		storeError(w, err)
+		failErr(w, err)
 		return
 	}
 	reply(w, 201, m)
 }
 
-func (s *server) lookup(w http.ResponseWriter, r *http.Request) (store.Monitor, bool) {
+func pathID(w http.ResponseWriter, r *http.Request) (int64, bool) {
 	id, err := strconv.ParseInt(r.PathValue("id"), 10, 64)
 	if err != nil {
 		fail(w, 400, "invalid id")
-		return store.Monitor{}, false
 	}
-	m, err := s.store.Get(id)
-	if err != nil {
-		storeError(w, err)
-		return m, false
-	}
-	return m, true
+	return id, err == nil
 }
 
 func (s *server) remove(w http.ResponseWriter, r *http.Request) {
-	m, ok := s.lookup(w, r)
+	id, ok := pathID(w, r)
 	if !ok {
 		return
 	}
-	if err := s.store.Delete(m.ID); err != nil {
-		storeError(w, err)
+	if err := s.svc.Delete(r.Context(), id); err != nil {
+		failErr(w, err)
 		return
 	}
 	w.WriteHeader(204)
 }
 
 func (s *server) check(w http.ResponseWriter, r *http.Request) {
-	m, ok := s.lookup(w, r)
+	id, ok := pathID(w, r)
 	if !ok {
 		return
 	}
-	if m.Demo {
-		fail(w, 409, "demo monitors are never contacted")
-		return
-	}
-	res, err := s.svc.CheckNow(r.Context(), m)
+	res, err := s.svc.CheckNow(r.Context(), id)
 	if err != nil {
-		storeError(w, err)
+		failErr(w, err)
 		return
 	}
 	reply(w, 200, res)
 }
 
 func (s *server) history(w http.ResponseWriter, r *http.Request) {
-	m, ok := s.lookup(w, r)
+	id, ok := pathID(w, r)
 	if !ok {
 		return
 	}
-	limit, err := strconv.Atoi(r.URL.Query().Get("limit"))
-	if err != nil || limit < 1 || limit > 1000 {
-		limit = 50
-	}
-	h, err := s.store.History(m.ID, limit)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	h, err := s.svc.History(r.Context(), id, limit)
 	if err != nil {
-		storeError(w, err)
+		failErr(w, err)
 		return
 	}
 	reply(w, 200, h)

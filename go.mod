@@ -1,4 +1,4 @@
-module github.com/nt-r-software/webwatch
+module github.com/nt-r-software/webwatch-phase2-fsrvt
 
 go 1.27.5
 

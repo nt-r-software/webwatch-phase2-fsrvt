@@ -1,4 +1,4 @@
-package api
+package httpapi
 
 import (
 	"context"
@@ -10,9 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/nt-r-software/webwatch/internal/monitor"
-	"github.com/nt-r-software/webwatch/internal/netguard"
-	"github.com/nt-r-software/webwatch/internal/store"
+	"github.com/nt-r-software/webwatch-phase2-fsrvt/internal/adapter/httpprobe"
+	"github.com/nt-r-software/webwatch-phase2-fsrvt/internal/adapter/netguard"
+	"github.com/nt-r-software/webwatch-phase2-fsrvt/internal/adapter/sqlite"
+	"github.com/nt-r-software/webwatch-phase2-fsrvt/internal/app"
 )
 
 type public struct{}
@@ -23,16 +24,16 @@ func (public) LookupNetIP(context.Context, string, string) ([]netip.Addr, error)
 
 // Smoke test of the whole HTTP surface against a temporary database.
 func TestAPI(t *testing.T) {
-	st, err := store.Open(filepath.Join(t.TempDir(), "t.db"))
+	st, err := sqlite.Open(filepath.Join(t.TempDir(), "t.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	if err := st.SeedDemo(time.Now()); err != nil {
+	if err := st.SeedDemo(context.Background(), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	guard := netguard.Guard{Resolver: public{}}
-	h := New(st, monitor.NewService(st, monitor.Checker{Guard: guard, Timeout: time.Second}, 1), guard, []string{"localhost"})
+	h := New(app.New(st, httpprobe.Probe{Guard: guard, Timeout: time.Second}, guard, 1), []string{"localhost"})
 
 	do := func(method, path, body string, hdr ...string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, "http://localhost"+path, strings.NewReader(body))
@@ -56,10 +57,17 @@ func TestAPI(t *testing.T) {
 	}
 
 	expect(200, "WebWatch", "GET", "/", "")
-	expect(200, "How it works", "GET", "/how.html", "")
+	expect(200, "Architecture &amp; How it works", "GET", "/how.html", "")
 	expect(200, "ok", "GET", "/healthz", "")
 	expect(200, "Demo: Flaky API", "GET", "/api/monitors", "")
 	expect(200, "latency_ms", "GET", "/api/monitors/1/history?limit=2", "")
+	// Wire contract: field names the dashboard and API clients rely on.
+	for _, k := range []string{"id", "name", "url", "interval_seconds", "demo", "last_check", "checked_at", "status", "latency_ms", "tls_expires_at", "error_kind"} {
+		expect(200, `"`+k+`":`, "GET", "/api/monitors", "")
+	}
+	expect(404, "not found", "GET", "/api/monitors/99/history", "")
+	expect(400, "invalid id", "DELETE", "/api/monitors/x", "")
+	expect(400, "invalid JSON", "POST", "/api/monitors", `{"nope":1}`)
 	expect(201, `"id":4`, "POST", "/api/monitors", `{"url":"https://site.example"}`)
 	expect(400, "blocked", "POST", "/api/monitors", `{"url":"http://192.168.0.1"}`)
 	expect(400, "interval", "POST", "/api/monitors", `{"url":"https://site.example","interval_seconds":1}`)

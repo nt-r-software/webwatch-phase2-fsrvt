@@ -10,10 +10,13 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"time"
+
+	"github.com/nt-r-software/webwatch-phase2-fsrvt/internal/domain"
 )
 
 // ErrBlocked marks a destination rejected by policy.
-var ErrBlocked = errors.New("destination blocked by SSRF policy")
+var ErrBlocked = domain.ErrBlocked
 
 var reserved = prefixes(
 	// IPv4 special-purpose ranges not covered by the netip predicates.
@@ -154,4 +157,19 @@ func (g Guard) DialContext(ctx context.Context, network, addr string) (net.Conn,
 		}
 	}
 	return nil, err
+}
+
+// Admit implements app.TargetPolicy. A DNS failure is not a reason to refuse a
+// monitor: the dialer validates again on every check.
+func (g Guard) Admit(ctx context.Context, raw string) (string, string, error) {
+	u, err := ParseURL(raw)
+	if err != nil {
+		return "", "", domain.InvalidError{Msg: err.Error()}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if _, err := g.Resolve(ctx, u.Hostname()); errors.Is(err, ErrBlocked) {
+		return "", "", domain.InvalidError{Msg: err.Error()}
+	}
+	return u.String(), u.Hostname(), nil
 }

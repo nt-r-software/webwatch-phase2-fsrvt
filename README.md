@@ -1,6 +1,6 @@
-# WebWatch 0.1
+# WebWatch 0.2 (Phase 2)
 
-A small self-hosted monitor for public websites, written in Go with SQLite.
+A small self-hosted monitor for public websites, written in Go with SQLite. It evolves [WebWatch 0.1](https://github.com/nt-r-software/webwatch), whose history is preserved here.
 
 | Desktop | Mobile |
 | --- | --- |
@@ -8,9 +8,23 @@ A small self-hosted monitor for public websites, written in Go with SQLite.
 
 - HTTP/HTTPS checks with timeout and concurrency limit
 - Status, latency, history and TLS certificate expiry
-- Responsive dashboard with a "How it works" page
+- Failures classified by kind (DNS, connect, timeout, TLS, HTTP status, ...)
+- Responsive dashboard with an interactive "Architecture & How it works" page
 - Small REST API
 - SSRF protection
+
+## Architecture
+
+```
+cmd/webwatch            composition root
+internal/domain         types and rules (no dependencies on adapters)
+internal/app            use cases and ports: Repository, Prober, TargetPolicy
+internal/adapter/       httpapi (REST + UI), httpprobe (HTTP/TLS), netguard (SSRF),
+                        sqlite, memory
+internal/e2e            full stack against local fixtures
+```
+
+Decisions: [hexagonal core](docs/adr/0001-hexagonal-core.md) · [SSRF guard](docs/adr/0002-ssrf-guard-at-dial.md) · [scheduling and cancellation](docs/adr/0003-bounded-scheduling.md) · [error classification](docs/adr/0004-error-classification.md) · [SQLite](docs/adr/0005-sqlite.md)
 
 ## Run
 
@@ -34,8 +48,8 @@ Open http://127.0.0.1:8080. `-demo` adds invented sample data to an empty databa
 ## Docker
 
 ```sh
-docker build -t webwatch:0.1 .
-docker run --rm -p 127.0.0.1:8080:8080 -v webwatch-data:/data webwatch:0.1 -demo
+docker build -t webwatch:0.2 .
+docker run --rm -p 127.0.0.1:8080:8080 -v webwatch-data:/data webwatch:0.2 -demo
 ```
 
 ## API
@@ -49,7 +63,7 @@ docker run --rm -p 127.0.0.1:8080:8080 -v webwatch-data:/data webwatch:0.1 -demo
 | `POST /api/monitors/{id}/check` | Check now |
 | `GET /api/monitors/{id}/history?limit=50` | Newest first, limit up to 1000 |
 
-`POST` bodies must be `application/json`. Errors are `{"error":"..."}`.
+`POST` bodies must be `application/json`. Errors are `{"error":"..."}`. A failed check carries `error` and `error_kind`: `blocked`, `dns`, `connect`, `timeout`, `tls_expired`, `tls_untrusted`, `tls_hostname`, `tls`, `redirect`, `http_status` or `protocol`. A 0.1 database is upgraded on startup.
 
 ## Security
 
@@ -71,11 +85,17 @@ go test ./...
 ./scripts/smoke.sh
 ```
 
-Tests use local mock servers: a fake resolver and dialer route a "public" name to them, so the SSRF policy stays enabled.
+Tests use local mock servers: a fake resolver and dialer route a "public" name to them, so the SSRF policy stays enabled and nothing leaves the machine. They cover unit rules, repository and API contracts, failure cases and the full stack. CI (`.github/workflows/ci.yml`) runs only when started by hand and deploys nothing.
+
+To try the UI against fixtures (try `http://ok.example/`, `http://broken.example/`, `http://rebind.example/`):
+
+```sh
+WEBWATCH_UI_ADDR=127.0.0.1:18090 go test -run UIFixture -timeout 0 -v ./internal/e2e
+```
 
 ## Not included yet
 
-Authentication, alerts/notifications, editing monitors, custom ports or methods, content checks, and data export.
+Authentication, alerts/notifications, editing monitors, custom ports or methods, content checks, certificate-only (non-HTTP) TLS checks, data export, and running more than one instance.
 
 ## License
 

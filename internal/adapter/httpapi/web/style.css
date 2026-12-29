@@ -21,3 +21,9 @@ input{flex:1 1 200px;min-width:0}button{cursor:pointer}
 .bars i.down,.bars i.blocked{background:var(--down)}
 .actions{display:flex;gap:8px;margin-top:8px}.actions button{padding:4px 10px;font-size:.85rem}
 .prose{max-width:680px}
+.flow{display:grid;gap:8px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));padding:0;list-style:none}
+.flow button,.picker button{width:100%;text-align:left}
+.picker{display:flex;flex-wrap:wrap;gap:8px}.picker button{width:auto}
+button[aria-pressed=true]{border-color:var(--fg);box-shadow:0 0 0 1px var(--fg);font-weight:600}
+.flow button.ok{border-left:4px solid var(--up)}.flow button.fail{border-left:4px solid var(--down)}.flow button.skip{opacity:.45}
+.panel{margin-top:8px}code{overflow-wrap:anywhere}header nav a{display:inline-block}nav a:first-child{margin-left:0}

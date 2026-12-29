@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Architecture &amp; How it works · WebWatch</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><h1>WebWatch</h1><nav><a href="/">Dashboard</a><a href="how.html" aria-current="page">Architecture &amp; How it works</a></nav></header>
+<main class="prose">
+<h2>Architecture &amp; How it works</h2>
+<p>Pick a scenario and see which stages of a check run. Select a stage to read what it does and where it lives in the code. This is an explanation only: nothing is contacted.</p>
+<div id="scenarios" class="picker" role="group" aria-label="Scenario"></div>
+<p id="outcome" class="card panel" aria-live="polite"></p>
+<ol id="flow" class="flow" aria-label="Stages of a check"></ol>
+<div id="detail" class="card panel" aria-live="polite"></div>
+<noscript><p>Enable JavaScript for the interactive diagram. The stages are: API or scheduler, service, network guard, HTTP/TLS probe, SQLite.</p></noscript>
+<h2>Hexagonal layout</h2>
+<p>Dependencies point inwards. <code>domain</code> holds types and rules; <code>app</code> holds use cases and declares the ports <code>Repository</code>, <code>Prober</code> and <code>TargetPolicy</code>; <code>adapter/*</code> implements them (HTTP API, SQLite, in-memory, HTTP/TLS probe, network guard). <code>cmd/webwatch</code> wires them together. A test fails if the core imports an adapter.</p>
+<h2>In short</h2>
+<ol>
+<li><b>Add a public URL.</b> http or https, on port 80 or 443.</li>
+<li><b>Scheduled checks.</b> WebWatch sends a GET at your interval, with a timeout and a cap on simultaneous checks.</li>
+<li><b>Result.</b> <i>Up</i> means a final status from 200 to 399. <i>Down</i> means another status, a timeout, a network or TLS error. <i>Blocked</i> means the safety policy refused the destination.</li>
+<li><b>Latency</b> is the total time of the request, redirects included.</li>
+<li><b>TLS expiry</b> comes from the server certificate; it is highlighted when fewer than 14 days remain.</li>
+<li><b>History.</b> The last 1000 checks of each monitor are kept in a local SQLite file.</li>
+</ol>
+<h2>Limits</h2>
+<ul><li>One instance, one SQLite file; no distributed scheduling.</li><li>No authentication: keep it on localhost.</li><li>TLS is checked as part of an HTTPS request; there is no certificate-only check.</li></ul>
+<h2>Safety</h2>
+<p>Private, loopback, link-local and reserved addresses are refused, including after DNS resolution and on every redirect. Redirects from https to http are refused, and at most 5 are followed.</p>
+<h2>Demo data</h2>
+<p>Monitors marked <i>demo</i> show invented history and are never contacted.</p>
+</main>
+<script src="how.js"></script>
+</body>
+</html>

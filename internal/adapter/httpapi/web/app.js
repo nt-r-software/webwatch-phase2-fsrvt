@@ -32,7 +32,7 @@ function card(m, history) {
       c.append(el('div', days < 14 ? 'meta warn' : 'meta',
         days < 0 ? 'TLS certificate expired' : `TLS certificate expires in ${days} days`));
     }
-    if (last.error) c.append(el('div', 'meta down', last.error));
+    if (last.error) c.append(el('div', 'meta down', (last.error_kind && last.error_kind !== 'http_status' && last.error_kind !== 'blocked' ? last.error_kind.replaceAll('_', ' ') + ': ' : '') + last.error));
   }
   const max = Math.max(1, ...history.map(h => h.latency_ms));
   const bars = el('div', 'bars', ...history.slice().reverse().map(h => {
